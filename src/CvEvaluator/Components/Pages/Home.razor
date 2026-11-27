@@ -157,19 +157,36 @@
         <section class="lg:col-span-7 space-y-4">
             @if (_isEvaluating)
             {
-                <div class="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-xs space-y-4">
-                    <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
-                        <svg class="h-6 w-6 animate-spin" fill="none" viewBox="0 0 24 24">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-                        </svg>
+                <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+                    <div class="flex items-center gap-3">
+                        <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 shrink-0">
+                            <svg class="h-5 w-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                            </svg>
+                        </div>
+                        <div>
+                            <h2 class="text-sm font-semibold text-slate-900">Agent is analyzing the candidate</h2>
+                            <p class="text-xs text-indigo-600 font-medium">@_liveStatus</p>
+                        </div>
                     </div>
-                    <div class="space-y-1">
-                        <h2 class="text-base font-semibold text-slate-900">Agent is analyzing the candidate</h2>
-                        <p class="text-sm text-slate-500 max-w-md mx-auto">
-                            Comparing skills and experience against the job posting, calling the certification verification tool on any credential URLs, and generating the structured report.
+
+                    @if (!string.IsNullOrWhiteSpace(_liveThinking))
+                    {
+                        <div class="rounded-xl border border-violet-200/80 bg-violet-50/40 p-4 space-y-2">
+                            <div class="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-violet-700">
+                                <span class="h-2 w-2 rounded-full bg-violet-500 animate-pulse"></span>
+                                Model Thinking (Live)
+                            </div>
+                            <div class="max-h-72 overflow-y-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-slate-700">@_liveThinking</div>
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="text-xs text-slate-500">
+                            Comparing skills and experience against the job posting, verifying certification links, and generating the structured report...
                         </p>
-                    </div>
+                    }
                 </div>
             }
             else if (_evaluation is null)
@@ -241,6 +258,8 @@
     private string _jobAnnouncement = string.Empty;
     private bool _previewMarkdown;
     private bool _isEvaluating;
+    private string _liveStatus = "Starting evaluation...";
+    private string _liveThinking = string.Empty;
     private string? _errorMessage;
     private EvaluationResponse? _evaluation;
     private ResultViewMode _activeView = ResultViewMode.Visual;
@@ -304,11 +323,39 @@
         _isEvaluating = true;
         _errorMessage = null;
         _evaluation = null;
+        _liveStatus = "Starting evaluation...";
+        _liveThinking = string.Empty;
         StateHasChanged();
 
         try
         {
-            _evaluation = await EvaluationService.EvaluateAsync(_extractedCvText!, _jobAnnouncement);
+            var thinkingBuffer = new System.Text.StringBuilder();
+            var lastUiRefresh = DateTime.UtcNow;
+
+            _evaluation = await EvaluationService.EvaluateAsync(
+                _extractedCvText!,
+                _jobAnnouncement,
+                async progress =>
+                {
+                    if (!string.IsNullOrWhiteSpace(progress.Status))
+                    {
+                        _liveStatus = progress.Status;
+                    }
+
+                    if (!string.IsNullOrEmpty(progress.ThinkingDelta))
+                    {
+                        thinkingBuffer.Append(progress.ThinkingDelta);
+                        _liveThinking = thinkingBuffer.ToString();
+                    }
+
+                    var now = DateTime.UtcNow;
+                    if (progress.ThinkingDelta is null || (now - lastUiRefresh).TotalMilliseconds >= 100)
+                    {
+                        lastUiRefresh = now;
+                        await InvokeAsync(StateHasChanged);
+                    }
+                });
+
             _activeView = ResultViewMode.Visual;
         }
         catch (Exception ex)

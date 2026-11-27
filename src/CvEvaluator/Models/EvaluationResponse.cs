@@ -7,7 +7,14 @@ public sealed class EvaluationResponse
     public required string Provider { get; init; }
     public required string Model { get; init; }
     public long ElapsedMilliseconds { get; init; }
+    public string Thinking { get; init; } = string.Empty;
     public IReadOnlyList<ToolCallTrace> ToolCalls { get; init; } = [];
+}
+
+public sealed class EvaluationProgress
+{
+    public string? Status { get; init; }
+    public string? ThinkingDelta { get; init; }
 }
 
 public sealed class ToolCallTrace

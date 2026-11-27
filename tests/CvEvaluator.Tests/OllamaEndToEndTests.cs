@@ -58,6 +58,8 @@ public class OllamaEndToEndTests
 
         var response = await service.EvaluateAsync(cvText, announcement);
 
+        Console.WriteLine($"=== THINKING ({response.Thinking.Length} chars) ===");
+        Console.WriteLine(response.Thinking.Length > 400 ? response.Thinking[..400] + "..." : response.Thinking);
         Console.WriteLine("=== RAW JSON ===");
         Console.WriteLine(response.RawJson);
         Console.WriteLine($"=== TOOL CALLS ({response.ToolCalls.Count}) ===");

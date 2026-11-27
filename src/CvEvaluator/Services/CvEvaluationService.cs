@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -11,7 +12,11 @@ namespace CvEvaluator.Services;
 
 public interface ICvEvaluationService
 {
-    Task<EvaluationResponse> EvaluateAsync(string cvText, string jobAnnouncementMarkdown, CancellationToken cancellationToken = default);
+    Task<EvaluationResponse> EvaluateAsync(
+        string cvText,
+        string jobAnnouncementMarkdown,
+        Func<EvaluationProgress, Task>? onProgress = null,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed partial class CvEvaluationService(
@@ -74,6 +79,7 @@ public sealed partial class CvEvaluationService(
     public async Task<EvaluationResponse> EvaluateAsync(
         string cvText,
         string jobAnnouncementMarkdown,
+        Func<EvaluationProgress, Task>? onProgress = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(cvText))
@@ -96,15 +102,23 @@ public sealed partial class CvEvaluationService(
             chatClientFactory.Options.Provider,
             chatClientFactory.Options.ActiveModel);
 
-        // Step 1: Tool-calling agent (no ResponseFormat grammar lock so local models like Ollama freely emit tool calls)
+        await ReportProgressAsync(onProgress, new EvaluationProgress
+        {
+            Status = "Analyzing CV against job announcement..."
+        });
+
+        var researchChatOptions = new ChatOptions
+        {
+            Instructions = ResearchInstructions,
+            Tools = [AIFunctionFactory.Create(verificationTool.VerifyCertificationAsync)],
+            Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Medium }
+        };
+
+        // Step 1: Streaming tool-calling agent (captures live TextReasoningContent + tool calls)
         var evaluationAgent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
         {
             Name = "CvEvaluatorAgent",
-            ChatOptions = new ChatOptions
-            {
-                Instructions = ResearchInstructions,
-                Tools = [AIFunctionFactory.Create(verificationTool.VerifyCertificationAsync)]
-            }
+            ChatOptions = researchChatOptions
         });
 
         var evaluationPrompt = $"""
@@ -117,8 +131,44 @@ public sealed partial class CvEvaluationService(
             Compare the candidate CV against the job announcement. Remember to call `VerifyCertificationAsync` for every certification URL before giving your final evaluation.
             """;
 
-        var analysisResponse = await evaluationAgent.RunAsync(evaluationPrompt, cancellationToken: cancellationToken);
-        var analysisText = analysisResponse.Text ?? string.Empty;
+        var thinkingBuilder = new StringBuilder();
+        var analysisBuilder = new StringBuilder();
+
+        await foreach (var update in evaluationAgent.RunStreamingAsync(evaluationPrompt, cancellationToken: cancellationToken))
+        {
+            foreach (var content in update.Contents)
+            {
+                switch (content)
+                {
+                    case TextReasoningContent reasoning when !string.IsNullOrEmpty(reasoning.Text):
+                        thinkingBuilder.Append(reasoning.Text);
+                        await ReportProgressAsync(onProgress, new EvaluationProgress
+                        {
+                            Status = "Model is reasoning...",
+                            ThinkingDelta = reasoning.Text
+                        });
+                        break;
+
+                    case FunctionCallContent functionCall:
+                        await ReportProgressAsync(onProgress, new EvaluationProgress
+                        {
+                            Status = $"Calling tool: {functionCall.Name}..."
+                        });
+                        break;
+
+                    case TextContent text when !string.IsNullOrEmpty(text.Text):
+                        analysisBuilder.Append(text.Text);
+                        break;
+                }
+            }
+        }
+
+        var analysisText = analysisBuilder.ToString().Trim();
+
+        await ReportProgressAsync(onProgress, new EvaluationProgress
+        {
+            Status = "Formatting structured JSON report..."
+        });
 
         // Step 2: Structured output agent enforcing the exact CvEvaluationResult JSON schema
         var formatterAgent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
@@ -164,9 +214,13 @@ public sealed partial class CvEvaluationService(
             Provider = chatClientFactory.Options.Provider,
             Model = chatClientFactory.Options.ActiveModel,
             ElapsedMilliseconds = sw.ElapsedMilliseconds,
+            Thinking = thinkingBuilder.ToString().Trim(),
             ToolCalls = verificationTool.Traces
         };
     }
+
+    private static Task ReportProgressAsync(Func<EvaluationProgress, Task>? onProgress, EvaluationProgress progress)
+        => onProgress is null ? Task.CompletedTask : onProgress(progress);
 
     internal static CvEvaluationResult ParseEvaluationResult(string rawText)
     {
