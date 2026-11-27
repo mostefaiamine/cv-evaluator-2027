@@ -41,9 +41,20 @@ public sealed partial class CvEvaluationService(
         - For EVERY certification that has an http/https URL, you MUST call the `VerifyCertificationAsync` tool with that exact URL and the candidate's full name.
         - NEVER guess or assume a certification is verified without calling `VerifyCertificationAsync`.
 
+        STRICT MATCH SCORING RUBRIC (1 to 5 — evaluate strictly against the job's CORE requirements, NOT general seniority):
+        - 5 (Exceptional Match): Directly meets virtually all mandatory requirements AND has proven production experience with the role's primary technologies/domain.
+        - 4 (Strong Match): Directly meets almost all mandatory requirements in the primary stack/domain, with only minor or nice-to-have gaps.
+        - 3 (Partial Match): Directly covers about half of the core stack/requirements, or has one significant core gap while directly matching the other primary requirements.
+        - 2 (Weak Match): Missing the primary/headline technologies or core skills of the role (even if very senior in another stack). Adjacent or transferable skills (e.g., C#/.NET + Angular/Vue when the job requires Node.js + React) MUST NOT be scored above 2.
+        - 1 (No Match): Different profession or domain with virtually no overlap in core requirements (e.g., software developer applying for Senior Accountant).
+
+        ANTI-HALO-EFFECT RULE:
+        - NEVER inflate `matchScore` because the candidate is highly senior, has a PhD, or is impressive in a *different* tech stack.
+        - If the candidate lacks direct experience in the primary technologies/skills named in the job title and core requirements, `matchScore` MUST be 2 or lower.
+
         After all certification URLs have been verified with the tool, summarize your findings clearly:
         - Candidate name
-        - Match score (1 to 5, where 5 is the strongest fit)
+        - Match score (1 to 5 strictly following the rubric above)
         - Strengths relative to the job announcement
         - Weaknesses / gaps relative to the job announcement
         - Diplomas
