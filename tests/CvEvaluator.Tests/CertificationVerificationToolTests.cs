@@ -90,6 +90,58 @@ public class CertificationVerificationToolTests
         Assert.Equal(CertificationVerificationStatus.Unknown, tool.Traces[0].Status);
     }
 
+    [Fact]
+    public async Task VerifyCertificationAsync_ReturnsVerified_WhenFirstAndLastNameAreReversed()
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("<html><body><p>Issued to <span>Jane</span> <span>Doe</span></p></body></html>", Encoding.UTF8, "text/html")
+            });
+
+        var tool = new CertificationVerificationTool(new HttpClient(handler));
+
+        var json = await tool.VerifyCertificationAsync("https://certs.example.com/reversed", "DOE, Jane");
+        using var doc = JsonDocument.Parse(json);
+
+        Assert.Equal("verified", doc.RootElement.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task VerifyCertificationAsync_ReturnsVerified_WithAccentsAndMiddleName()
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("<html><body><p>Certificate awarded to Elodie Marie Muller</p></body></html>", Encoding.UTF8, "text/html")
+            });
+
+        var tool = new CertificationVerificationTool(new HttpClient(handler));
+
+        var json = await tool.VerifyCertificationAsync("https://certs.example.com/accents", "MÜLLER Élodie");
+        using var doc = JsonDocument.Parse(json);
+
+        Assert.Equal("verified", doc.RootElement.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task VerifyCertificationAsync_ReturnsNotVerified_WhenNamePartsAreFarApart()
+    {
+        var filler = string.Join(" ", Enumerable.Repeat("word", 25));
+        var handler = new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"<html><body><p>Jane {filler} Doe</p></body></html>", Encoding.UTF8, "text/html")
+            });
+
+        var tool = new CertificationVerificationTool(new HttpClient(handler));
+
+        var json = await tool.VerifyCertificationAsync("https://certs.example.com/far", "Jane Doe");
+        using var doc = JsonDocument.Parse(json);
+
+        Assert.Equal("not_verified", doc.RootElement.GetProperty("status").GetString());
+    }
+
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
