@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CvEvaluator/CvEvaluator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CvEvaluator.Tests/CvEvaluator.Tests.csproj" />
+  </Folder>
+</Solution>

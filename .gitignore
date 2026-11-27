@@ -1,0 +1,30 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.cache
+*.log
+*.vsidx
+.vs/
+TestResults/
+
+# Node / Tailwind
+node_modules/
+npm-debug.log*
+src/CvEvaluator/wwwroot/css/app.css
+
+# Local secrets & settings
+appsettings.Development.json
+appsettings.Local.json
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Temp workspace notes & local tool caches
+.temp/
+.local/
+Library/

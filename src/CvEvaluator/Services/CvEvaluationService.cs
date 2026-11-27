@@ -1,0 +1,226 @@
+using System.Diagnostics;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using CvEvaluator.Models;
+using CvEvaluator.Tools;
+using Microsoft.Agents.AI;
+using Microsoft.Extensions.AI;
+
+namespace CvEvaluator.Services;
+
+public interface ICvEvaluationService
+{
+    Task<EvaluationResponse> EvaluateAsync(string cvText, string jobAnnouncementMarkdown, CancellationToken cancellationToken = default);
+}
+
+public sealed partial class CvEvaluationService(
+    IChatClientFactory chatClientFactory,
+    IHttpClientFactory httpClientFactory,
+    ILogger<CvEvaluationService> logger) : ICvEvaluationService
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private const string ResearchInstructions = """
+        You are an expert technical recruiter and HR evaluator AI agent.
+        Compare the candidate's CV against the Markdown job announcement.
+
+        CRITICAL TOOL CALLING RULE:
+        - Identify the candidate's full name from the CV.
+        - Identify every certification listed in the CV and any associated URL (from the text or embedded hyperlinks).
+        - For EVERY certification that has an http/https URL, you MUST call the `VerifyCertificationAsync` tool with that exact URL and the candidate's full name.
+        - NEVER guess or assume a certification is verified without calling `VerifyCertificationAsync`.
+
+        After all certification URLs have been verified with the tool, summarize your findings clearly:
+        - Candidate name
+        - Match score (1 to 5, where 5 is the strongest fit)
+        - Strengths relative to the job announcement
+        - Weaknesses / gaps relative to the job announcement
+        - Diplomas
+        - Certifications (with exact URL and whether VerifyCertificationAsync returned verified=true or verified=false)
+        - Skills
+        - Executive summary (2-4 sentences)
+        """;
+
+    private const string FormattingInstructions = """
+        You are a strict JSON formatter. Convert the provided candidate evaluation report and certification tool verification results into a single valid JSON object.
+
+        You MUST populate EVERY field using these exact JSON property names:
+        {
+          "candidateName": "Full name of the candidate",
+          "matchScore": 4,
+          "strengths": ["Concrete strength 1", "Concrete strength 2"],
+          "weaknesses": ["Concrete weakness or gap 1"],
+          "diplomas": ["Degree or diploma 1"],
+          "certifications": [
+            { "name": "Certification name", "url": "https://... or null", "verified": true }
+          ],
+          "skills": ["Skill 1", "Skill 2"],
+          "summary": "2-4 sentence executive summary."
+        }
+
+        Rules:
+        - `matchScore` must be an integer from 1 to 5.
+        - `candidateName`, `strengths`, `weaknesses`, `diplomas`, `certifications`, `skills`, and `summary` MUST all be populated from the report.
+        - For `certifications`, set `verified` to `true` ONLY if the Authoritative Certification Tool Verification Results confirmed `"Verified": true` for that URL; otherwise set `verified` to `false`.
+        - Output ONLY the raw JSON object (no markdown fences, no extra text).
+        """;
+
+    public async Task<EvaluationResponse> EvaluateAsync(
+        string cvText,
+        string jobAnnouncementMarkdown,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(cvText))
+        {
+            throw new ArgumentException("CV text cannot be empty.", nameof(cvText));
+        }
+
+        if (string.IsNullOrWhiteSpace(jobAnnouncementMarkdown))
+        {
+            throw new ArgumentException("Job announcement cannot be empty.", nameof(jobAnnouncementMarkdown));
+        }
+
+        var sw = Stopwatch.StartNew();
+        var httpClient = httpClientFactory.CreateClient("CertificationVerifier");
+        var verificationTool = new CertificationVerificationTool(httpClient);
+        var chatClient = chatClientFactory.CreateChatClient();
+
+        logger.LogInformation(
+            "Starting CV evaluation using provider {Provider} ({Model})",
+            chatClientFactory.Options.Provider,
+            chatClientFactory.Options.ActiveModel);
+
+        // Step 1: Tool-calling agent (no ResponseFormat grammar lock so local models like Ollama freely emit tool calls)
+        var evaluationAgent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
+        {
+            Name = "CvEvaluatorAgent",
+            ChatOptions = new ChatOptions
+            {
+                Instructions = ResearchInstructions,
+                Tools = [AIFunctionFactory.Create(verificationTool.VerifyCertificationAsync)]
+            }
+        });
+
+        var evaluationPrompt = $"""
+            ## Job Announcement (Markdown)
+            {jobAnnouncementMarkdown.Trim()}
+
+            ## Candidate CV (Extracted from PDF)
+            {cvText.Trim()}
+
+            Compare the candidate CV against the job announcement. Remember to call `VerifyCertificationAsync` for every certification URL before giving your final evaluation.
+            """;
+
+        var analysisResponse = await evaluationAgent.RunAsync(evaluationPrompt, cancellationToken: cancellationToken);
+        var analysisText = analysisResponse.Text ?? string.Empty;
+
+        // Step 2: Structured output agent enforcing the exact CvEvaluationResult JSON schema
+        var formatterAgent = new ChatClientAgent(chatClient, new ChatClientAgentOptions
+        {
+            Name = "CvEvaluationFormatterAgent",
+            ChatOptions = new ChatOptions
+            {
+                Instructions = FormattingInstructions,
+                ResponseFormat = ChatResponseFormat.ForJsonSchema(
+                    AIJsonUtilities.CreateJsonSchema(typeof(CvEvaluationResult)),
+                    schemaName: nameof(CvEvaluationResult),
+                    schemaDescription: "Structured CV evaluation against a job announcement.")
+            }
+        });
+
+        var toolTraceSummary = verificationTool.Traces.Count == 0
+            ? "No certification URLs were verified."
+            : JsonSerializer.Serialize(verificationTool.Traces, JsonOptions);
+
+        var formattingPrompt = $"""
+            ## Evaluation Analysis
+            {analysisText}
+
+            ## Authoritative Certification Tool Verification Results
+            {toolTraceSummary}
+
+            Convert the above into the exact `CvEvaluationResult` JSON object.
+            """;
+
+        var structuredResponse = await formatterAgent.RunAsync(formattingPrompt, cancellationToken: cancellationToken);
+        sw.Stop();
+
+        var rawText = structuredResponse.Text ?? string.Empty;
+        var parsedResult = ParseEvaluationResult(rawText);
+        parsedResult.MatchScore = Math.Clamp(parsedResult.MatchScore, 1, 5);
+
+        var formattedJson = JsonSerializer.Serialize(parsedResult, JsonOptions);
+
+        return new EvaluationResponse
+        {
+            Result = parsedResult,
+            RawJson = formattedJson,
+            Provider = chatClientFactory.Options.Provider,
+            Model = chatClientFactory.Options.ActiveModel,
+            ElapsedMilliseconds = sw.ElapsedMilliseconds,
+            ToolCalls = verificationTool.Traces
+        };
+    }
+
+    internal static CvEvaluationResult ParseEvaluationResult(string rawText)
+    {
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            throw new InvalidOperationException("The AI agent returned an empty response.");
+        }
+
+        var cleaned = ExtractJsonPayload(rawText);
+
+        try
+        {
+            var result = JsonSerializer.Deserialize<CvEvaluationResult>(cleaned, JsonOptions);
+            if (result is null)
+            {
+                throw new InvalidOperationException("Deserialized evaluation result was null.");
+            }
+
+            result.Strengths ??= [];
+            result.Weaknesses ??= [];
+            result.Diplomas ??= [];
+            result.Certifications ??= [];
+            result.Skills ??= [];
+            return result;
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException(
+                $"The AI agent did not return valid JSON matching the expected schema. Raw output: {rawText}", ex);
+        }
+    }
+
+    internal static string ExtractJsonPayload(string rawText)
+    {
+        var trimmed = rawText.Trim();
+
+        // Strip markdown ```json ... ``` fences if a model wraps the JSON
+        var fenceMatch = JsonFenceRegex().Match(trimmed);
+        if (fenceMatch.Success)
+        {
+            return fenceMatch.Groups[1].Value.Trim();
+        }
+
+        // Otherwise extract the outermost JSON object { ... }
+        var firstBrace = trimmed.IndexOf('{');
+        var lastBrace = trimmed.LastIndexOf('}');
+        if (firstBrace >= 0 && lastBrace > firstBrace)
+        {
+            return trimmed[firstBrace..(lastBrace + 1)];
+        }
+
+        return trimmed;
+    }
+
+    [GeneratedRegex(@"```(?:json)?\s*([\s\S]*?)\s*```", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex JsonFenceRegex();
+}

@@ -1,0 +1,358 @@
+@page "/"
+@using Markdig
+@inject IPdfCvTextExtractor PdfExtractor
+@inject ICvEvaluationService EvaluationService
+
+<PageTitle>CV Evaluator</PageTitle>
+
+<div class="space-y-6">
+    @* Page Intro *@
+    <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold tracking-tight text-slate-900">Candidate CV Evaluation</h1>
+            <p class="mt-1 text-sm text-slate-500">
+                Upload a candidate's PDF résumé and provide the job announcement in Markdown. The AI agent will score the match and verify certification links automatically.
+            </p>
+        </div>
+        <button type="button"
+                @onclick="LoadSampleAnnouncement"
+                class="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-2xs hover:bg-slate-50 hover:text-indigo-600 transition-colors cursor-pointer">
+            <svg class="h-4 w-4 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" />
+            </svg>
+            Load Sample Announcement
+        </button>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        @* Left Column: Inputs *@
+        <section class="lg:col-span-5 space-y-5">
+            @* PDF Uploader Card *@
+            <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+                <div class="flex items-center justify-between">
+                    <label class="text-sm font-semibold text-slate-900">1. Candidate CV (PDF)</label>
+                    <span class="text-xs text-slate-400">PDF only · Max 10 MB</span>
+                </div>
+
+                <label class="relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed @(_uploadedFileName is not null ? "border-indigo-300 bg-indigo-50/40" : "border-slate-200 bg-slate-50/70 hover:border-indigo-300 hover:bg-indigo-50/30") px-6 py-7 text-center transition-colors cursor-pointer">
+                    <InputFile OnChange="HandleFileSelectedAsync"
+                               accept=".pdf,application/pdf"
+                               class="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                               disabled="@_isEvaluating" />
+
+                    @if (_uploadedFileName is null)
+                    {
+                        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-white shadow-xs ring-1 ring-slate-200/80 text-indigo-600 mb-3">
+                            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m6.75 12-3-3m0 0-3 3m3-3v6m-1.5-15H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
+                            </svg>
+                        </div>
+                        <p class="text-sm font-medium text-slate-700">Click to upload or drag &amp; drop a PDF CV</p>
+                        <p class="mt-1 text-xs text-slate-400">Text &amp; embedded certification hyperlinks are extracted in memory</p>
+                    }
+                    else
+                    {
+                        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs mb-2.5">
+                            <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />
+                            </svg>
+                        </div>
+                        <p class="text-sm font-semibold text-slate-900 break-all">@_uploadedFileName</p>
+                        <p class="mt-0.5 text-xs text-slate-500">@FormatFileSize(_uploadedFileSize) · Ready for evaluation</p>
+                    }
+                </label>
+
+                @if (_uploadedFileName is not null)
+                {
+                    <div class="flex items-center justify-between pt-1">
+                        <span class="text-xs text-emerald-700 font-medium">PDF parsed successfully</span>
+                        <button type="button"
+                                @onclick="ClearUploadedFile"
+                                disabled="@_isEvaluating"
+                                class="text-xs font-medium text-slate-500 hover:text-rose-600 transition-colors cursor-pointer">
+                            Remove file
+                        </button>
+                    </div>
+                }
+            </div>
+
+            @* Job Announcement Markdown Card *@
+            <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+                <div class="flex items-center justify-between">
+                    <label for="job-announcement" class="text-sm font-semibold text-slate-900">2. Job Announcement (Markdown)</label>
+                    <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
+                        <button type="button"
+                                @onclick="() => _previewMarkdown = false"
+                                class="rounded-md px-2.5 py-1 transition-colors cursor-pointer @(!_previewMarkdown ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500 hover:text-slate-700")">
+                            Write
+                        </button>
+                        <button type="button"
+                                @onclick="() => _previewMarkdown = true"
+                                class="rounded-md px-2.5 py-1 transition-colors cursor-pointer @(_previewMarkdown ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500 hover:text-slate-700")">
+                            Preview
+                        </button>
+                    </div>
+                </div>
+
+                @if (!_previewMarkdown)
+                {
+                    <textarea id="job-announcement"
+                              @bind="_jobAnnouncement"
+                              @bind:event="oninput"
+                              rows="12"
+                              disabled="@_isEvaluating"
+                              placeholder="# Senior .NET Engineer&#10;&#10;## Requirements&#10;- 5+ years of C# and .NET experience&#10;- Experience with Blazor, cloud architecture, and AI agents..."
+                              class="w-full rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 font-mono text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 resize-y"></textarea>
+                }
+                else
+                {
+                    <div class="min-h-[260px] max-h-[420px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/40 p-4 prose prose-sm prose-slate max-w-none">
+                        @if (string.IsNullOrWhiteSpace(_jobAnnouncement))
+                        {
+                            <p class="text-slate-400 italic">Nothing to preview yet. Write a Markdown job announcement first.</p>
+                        }
+                        else
+                        {
+                            @((MarkupString)Markdown.ToHtml(_jobAnnouncement, MarkdownPipeline))
+                        }
+                    </div>
+                }
+            </div>
+
+            @* Error Banner *@
+            @if (!string.IsNullOrWhiteSpace(_errorMessage))
+            {
+                <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 flex items-start gap-2.5" role="alert">
+                    <svg class="h-5 w-5 text-rose-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
+                    </svg>
+                    <span>@_errorMessage</span>
+                </div>
+            }
+
+            @* Evaluate CTA *@
+            <button type="button"
+                    @onclick="EvaluateAsync"
+                    disabled="@(!CanEvaluate)"
+                    class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3.5 text-sm font-semibold text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer">
+                @if (_isEvaluating)
+                {
+                    <svg class="h-4 w-4 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                    </svg>
+                    <span>Evaluating CV &amp; verifying certifications...</span>
+                }
+                else
+                {
+                    <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" />
+                    </svg>
+                    <span>Evaluate Candidate</span>
+                }
+            </button>
+        </section>
+
+        @* Right Column: Results *@
+        <section class="lg:col-span-7 space-y-4">
+            @if (_isEvaluating)
+            {
+                <div class="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-xs space-y-4">
+                    <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+                        <svg class="h-6 w-6 animate-spin" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+                        </svg>
+                    </div>
+                    <div class="space-y-1">
+                        <h2 class="text-base font-semibold text-slate-900">Agent is analyzing the candidate</h2>
+                        <p class="text-sm text-slate-500 max-w-md mx-auto">
+                            Comparing skills and experience against the job posting, calling the certification verification tool on any credential URLs, and generating the structured report.
+                        </p>
+                    </div>
+                </div>
+            }
+            else if (_evaluation is null)
+            {
+                <div class="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-12 text-center space-y-3">
+                    <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+                        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke-width="1.75" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z" />
+                        </svg>
+                    </div>
+                    <h2 class="text-base font-semibold text-slate-800">Evaluation Report</h2>
+                    <p class="text-sm text-slate-500 max-w-sm mx-auto">
+                        Upload a PDF CV and enter a Markdown job announcement on the left, then click <span class="font-medium text-slate-700">Evaluate Candidate</span> to view both the visual scorecard and raw JSON output.
+                    </p>
+                </div>
+            }
+            else
+            {
+                @* View Mode Switcher *@
+                <div class="flex items-center justify-between">
+                    <div class="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-2xs" role="tablist">
+                        <button type="button"
+                                role="tab"
+                                aria-selected="@(_activeView == ResultViewMode.Visual)"
+                                @onclick="() => _activeView = ResultViewMode.Visual"
+                                class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer @(_activeView == ResultViewMode.Visual ? "bg-indigo-600 text-white shadow-xs" : "text-slate-600 hover:text-slate-900")">
+                            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z" />
+                            </svg>
+                            Visual
+                        </button>
+                        <button type="button"
+                                role="tab"
+                                aria-selected="@(_activeView == ResultViewMode.RawJson)"
+                                @onclick="() => _activeView = ResultViewMode.RawJson"
+                                class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer @(_activeView == ResultViewMode.RawJson ? "bg-indigo-600 text-white shadow-xs" : "text-slate-600 hover:text-slate-900")">
+                            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M17.25 6.75 22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3-4.5 16.5" />
+                            </svg>
+                            Raw JSON
+                        </button>
+                    </div>
+                </div>
+
+                @if (_activeView == ResultViewMode.Visual)
+                {
+                    <EvaluationVisualView Response="_evaluation" />
+                }
+                else
+                {
+                    <EvaluationJsonView RawJson="@_evaluation.RawJson" />
+                }
+            }
+        </section>
+    </div>
+</div>
+
+@code {
+    private const long MaxFileSizeBytes = 10 * 1024 * 1024; // 10 MB
+
+    private static readonly MarkdownPipeline MarkdownPipeline = new MarkdownPipelineBuilder()
+        .UseAdvancedExtensions()
+        .DisableHtml()
+        .Build();
+
+    private string? _uploadedFileName;
+    private long _uploadedFileSize;
+    private string? _extractedCvText;
+    private string _jobAnnouncement = string.Empty;
+    private bool _previewMarkdown;
+    private bool _isEvaluating;
+    private string? _errorMessage;
+    private EvaluationResponse? _evaluation;
+    private ResultViewMode _activeView = ResultViewMode.Visual;
+
+    private bool CanEvaluate =>
+        !_isEvaluating &&
+        !string.IsNullOrWhiteSpace(_extractedCvText) &&
+        !string.IsNullOrWhiteSpace(_jobAnnouncement);
+
+    private async Task HandleFileSelectedAsync(InputFileChangeEventArgs e)
+    {
+        _errorMessage = null;
+        var file = e.File;
+
+        if (!file.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            _errorMessage = "Please upload a PDF (.pdf) file.";
+            ClearUploadedFile();
+            return;
+        }
+
+        if (file.Size > MaxFileSizeBytes)
+        {
+            _errorMessage = "File exceeds the 10 MB maximum size limit.";
+            ClearUploadedFile();
+            return;
+        }
+
+        try
+        {
+            await using var stream = file.OpenReadStream(MaxFileSizeBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            ms.Position = 0;
+
+            _extractedCvText = PdfExtractor.ExtractText(ms, file.Name);
+            _uploadedFileName = file.Name;
+            _uploadedFileSize = file.Size;
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+            ClearUploadedFile();
+        }
+    }
+
+    private void ClearUploadedFile()
+    {
+        _uploadedFileName = null;
+        _uploadedFileSize = 0;
+        _extractedCvText = null;
+    }
+
+    private async Task EvaluateAsync()
+    {
+        if (!CanEvaluate)
+        {
+            return;
+        }
+
+        _isEvaluating = true;
+        _errorMessage = null;
+        _evaluation = null;
+        StateHasChanged();
+
+        try
+        {
+            _evaluation = await EvaluationService.EvaluateAsync(_extractedCvText!, _jobAnnouncement);
+            _activeView = ResultViewMode.Visual;
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Evaluation failed: {ex.Message}";
+        }
+        finally
+        {
+            _isEvaluating = false;
+        }
+    }
+
+    private void LoadSampleAnnouncement()
+    {
+        _jobAnnouncement = """
+            # Senior .NET & AI Solutions Engineer
+
+            ## About the Role
+            We are looking for a Senior .NET Engineer to design and build modern Blazor web applications and AI agent workflows.
+
+            ## Key Requirements
+            - 5+ years of production experience with C# and .NET (ASP.NET Core / Blazor)
+            - Hands-on experience with Azure or cloud-native distributed systems
+            - Experience integrating LLMs, AI agents, or tool-calling workflows
+            - Strong knowledge of REST APIs, SQL/NoSQL databases, and automated testing
+            - Docker and Kubernetes experience is a strong plus
+
+            ## Nice to Have
+            - Cloud certifications (Microsoft Azure, AWS, or Kubernetes)
+            - Experience with Tailwind CSS and modern frontend architecture
+            """;
+        _previewMarkdown = false;
+    }
+
+    private static string FormatFileSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:F1} KB",
+        _ => $"{bytes / (1024.0 * 1024.0):F1} MB"
+    };
+
+    private enum ResultViewMode
+    {
+        Visual,
+        RawJson
+    }
+}
