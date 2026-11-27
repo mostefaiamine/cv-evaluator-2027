@@ -1,3 +1,4 @@
+using CvEvaluator.Models;
 using CvEvaluator.Services;
 
 namespace CvEvaluator.Tests;
@@ -5,7 +6,7 @@ namespace CvEvaluator.Tests;
 public class CvEvaluationParserTests
 {
     [Fact]
-    public void ParseEvaluationResult_ParsesFencedJson()
+    public void ParseEvaluationResult_ParsesFencedJsonWithThreeStateCertificationStatus()
     {
         var fenced = """
             Here is the evaluation:
@@ -17,7 +18,9 @@ public class CvEvaluationParserTests
               "weaknesses": ["Limited Kubernetes production scale"],
               "diplomas": ["MSc Computer Science"],
               "certifications": [
-                { "name": "Azure Developer Associate", "url": "https://learn.microsoft.com/cert/1", "verified": true }
+                { "name": "Azure Developer Associate", "url": "https://learn.microsoft.com/cert/1", "verified": "verified" },
+                { "name": "CKA", "url": "https://cncf.io/cert/2", "verified": "not_verified" },
+                { "name": "AWS SAA", "url": "https://offline.example.com/cert/3", "verified": "unknown" }
               ],
               "skills": ["C#", ".NET", "Blazor", "Azure"],
               "summary": "Strong candidate for the Senior .NET role."
@@ -32,8 +35,10 @@ public class CvEvaluationParserTests
         Assert.Single(result.Strengths);
         Assert.Single(result.Weaknesses);
         Assert.Single(result.Diplomas);
-        Assert.Single(result.Certifications);
-        Assert.True(result.Certifications[0].Verified);
+        Assert.Equal(3, result.Certifications.Count);
+        Assert.Equal(CertificationVerificationStatus.Verified, result.Certifications[0].Verified);
+        Assert.Equal(CertificationVerificationStatus.NotVerified, result.Certifications[1].Verified);
+        Assert.Equal(CertificationVerificationStatus.Unknown, result.Certifications[2].Verified);
         Assert.Equal(4, result.Skills.Count);
     }
 

@@ -47,7 +47,7 @@ public sealed partial class CvEvaluationService(
         - Strengths relative to the job announcement
         - Weaknesses / gaps relative to the job announcement
         - Diplomas
-        - Certifications (with exact URL and whether VerifyCertificationAsync returned verified=true or verified=false)
+        - Certifications (with exact URL and exact three-state status from VerifyCertificationAsync: "verified", "not_verified", or "unknown")
         - Skills
         - Executive summary (2-4 sentences)
         """;
@@ -63,7 +63,7 @@ public sealed partial class CvEvaluationService(
           "weaknesses": ["Concrete weakness or gap 1"],
           "diplomas": ["Degree or diploma 1"],
           "certifications": [
-            { "name": "Certification name", "url": "https://... or null", "verified": true }
+            { "name": "Certification name", "url": "https://... or null", "verified": "verified" }
           ],
           "skills": ["Skill 1", "Skill 2"],
           "summary": "2-4 sentence executive summary."
@@ -72,7 +72,10 @@ public sealed partial class CvEvaluationService(
         Rules:
         - `matchScore` must be an integer from 1 to 5.
         - `candidateName`, `strengths`, `weaknesses`, `diplomas`, `certifications`, `skills`, and `summary` MUST all be populated from the report.
-        - For `certifications`, set `verified` to `true` ONLY if the Authoritative Certification Tool Verification Results confirmed `"Verified": true` for that URL; otherwise set `verified` to `false`.
+        - For `certifications`, `verified` MUST be one of three exact strings:
+          * `"verified"` ONLY if the Authoritative Certification Tool Verification Results returned `"Status": "verified"`
+          * `"not_verified"` ONLY if the Authoritative Certification Tool Verification Results returned `"Status": "not_verified"`
+          * `"unknown"` if the tool returned `"Status": "unknown"`, if no URL was provided, or if verification could not be completed.
         - Output ONLY the raw JSON object (no markdown fences, no extra text).
         """;
 

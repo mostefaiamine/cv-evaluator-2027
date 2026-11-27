@@ -26,7 +26,7 @@ public sealed class CvEvaluationResult
     public List<string> Diplomas { get; set; } = [];
 
     [JsonPropertyName("certifications")]
-    [Description("List of professional certifications found in the CV, including their URL (if any) and verification status from the verification tool.")]
+    [Description("List of professional certifications found in the CV, including their URL (if any) and three-state verification status.")]
     public List<CertificationInfo> Certifications { get; set; } = [];
 
     [JsonPropertyName("skills")]
@@ -49,6 +49,19 @@ public sealed class CertificationInfo
     public string? Url { get; set; }
 
     [JsonPropertyName("verified")]
-    [Description("True only if the VerifyCertification tool confirmed the URL page contains the candidate's name; otherwise false.")]
-    public bool Verified { get; set; }
+    [Description("Three-state verification status from VerifyCertificationAsync: 'verified' (page loaded and contains candidate name), 'not_verified' (page loaded but candidate name was not found), or 'unknown' (no URL, HTTP error, timeout, no internet, or exception).")]
+    public CertificationVerificationStatus Verified { get; set; } = CertificationVerificationStatus.Unknown;
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<CertificationVerificationStatus>))]
+public enum CertificationVerificationStatus
+{
+    [JsonStringEnumMemberName("unknown")]
+    Unknown = 0,
+
+    [JsonStringEnumMemberName("verified")]
+    Verified = 1,
+
+    [JsonStringEnumMemberName("not_verified")]
+    NotVerified = 2
 }

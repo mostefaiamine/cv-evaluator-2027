@@ -12,7 +12,7 @@ public sealed partial class CertificationVerificationTool(HttpClient httpClient)
 
     public IReadOnlyList<ToolCallTrace> Traces => _traces;
 
-    [Description("Verifies a candidate's certification by making an HTTP GET request to the certification URL and checking whether the page content contains the candidate's name.")]
+    [Description("Verifies a candidate's certification by making an HTTP GET request to the certification URL and checking whether the page content contains the candidate's name. Returns status 'verified', 'not_verified', or 'unknown' (if unreachable, HTTP error, timeout, or exception).")]
     public async Task<string> VerifyCertificationAsync(
         [Description("The full HTTP or HTTPS URL of the certification credential page.")] string certificationUrl,
         [Description("The full name of the candidate to look for on the certification page.")] string candidateName)
@@ -24,12 +24,20 @@ public sealed partial class CertificationVerificationTool(HttpClient httpClient)
             !Uri.TryCreate(cleanUrl, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
-            return RecordAndSerialize(cleanUrl, cleanName, false, "Invalid or unsupported URL (must be http or https).");
+            return RecordAndSerialize(
+                cleanUrl,
+                cleanName,
+                CertificationVerificationStatus.Unknown,
+                "Invalid or unsupported URL (must be http or https).");
         }
 
         if (string.IsNullOrWhiteSpace(cleanName))
         {
-            return RecordAndSerialize(cleanUrl, cleanName, false, "Candidate name was empty.");
+            return RecordAndSerialize(
+                cleanUrl,
+                cleanName,
+                CertificationVerificationStatus.Unknown,
+                "Candidate name was empty.");
         }
 
         try
@@ -44,26 +52,46 @@ public sealed partial class CertificationVerificationTool(HttpClient httpClient)
                 return RecordAndSerialize(
                     cleanUrl,
                     cleanName,
-                    false,
-                    $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
+                    CertificationVerificationStatus.Unknown,
+                    $"HTTP {(int)response.StatusCode} {response.ReasonPhrase} — Unable to verify.");
             }
 
             var rawContent = await response.Content.ReadAsStringAsync();
-            var verified = PageContainsCandidateName(rawContent, cleanName);
+            var isMatch = PageContainsCandidateName(rawContent, cleanName);
 
-            var details = verified
+            var status = isMatch
+                ? CertificationVerificationStatus.Verified
+                : CertificationVerificationStatus.NotVerified;
+
+            var details = isMatch
                 ? $"HTTP {(int)response.StatusCode} OK — Candidate name '{cleanName}' found on page."
                 : $"HTTP {(int)response.StatusCode} OK — Candidate name '{cleanName}' was not found on page.";
 
-            return RecordAndSerialize(cleanUrl, cleanName, verified, details);
+            return RecordAndSerialize(cleanUrl, cleanName, status, details);
         }
         catch (TaskCanceledException)
         {
-            return RecordAndSerialize(cleanUrl, cleanName, false, "Request timed out while fetching certification URL.");
+            return RecordAndSerialize(
+                cleanUrl,
+                cleanName,
+                CertificationVerificationStatus.Unknown,
+                "Request timed out while fetching certification URL.");
+        }
+        catch (HttpRequestException ex)
+        {
+            return RecordAndSerialize(
+                cleanUrl,
+                cleanName,
+                CertificationVerificationStatus.Unknown,
+                $"Network or connection error (no internet or unreachable host): {ex.Message}");
         }
         catch (Exception ex)
         {
-            return RecordAndSerialize(cleanUrl, cleanName, false, $"HTTP request failed: {ex.Message}");
+            return RecordAndSerialize(
+                cleanUrl,
+                cleanName,
+                CertificationVerificationStatus.Unknown,
+                $"Unexpected error while verifying certification: {ex.Message}");
         }
     }
 
@@ -89,22 +117,29 @@ public sealed partial class CertificationVerificationTool(HttpClient httpClient)
         return normalizedPage.Contains(normalizedName, StringComparison.OrdinalIgnoreCase);
     }
 
-    private string RecordAndSerialize(string url, string candidateName, bool verified, string details)
+    private string RecordAndSerialize(string url, string candidateName, CertificationVerificationStatus status, string details)
     {
         _traces.Add(new ToolCallTrace
         {
             ToolName = nameof(VerifyCertificationAsync),
             CertificationUrl = url,
             CandidateName = candidateName,
-            Verified = verified,
+            Status = status,
             Details = details
         });
+
+        var statusString = status switch
+        {
+            CertificationVerificationStatus.Verified => "verified",
+            CertificationVerificationStatus.NotVerified => "not_verified",
+            _ => "unknown"
+        };
 
         return JsonSerializer.Serialize(new
         {
             url,
             candidateName,
-            verified,
+            status = statusString,
             details
         });
     }

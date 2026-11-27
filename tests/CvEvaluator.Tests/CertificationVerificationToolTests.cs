@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using CvEvaluator.Models;
 using CvEvaluator.Tools;
 
 namespace CvEvaluator.Tests;
@@ -8,7 +9,7 @@ namespace CvEvaluator.Tests;
 public class CertificationVerificationToolTests
 {
     [Fact]
-    public async Task VerifyCertificationAsync_ReturnsVerifiedTrue_WhenPageContainsCandidateName()
+    public async Task VerifyCertificationAsync_ReturnsVerified_WhenPageContainsCandidateName()
     {
         var handler = new StubHttpMessageHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.OK)
@@ -21,13 +22,13 @@ public class CertificationVerificationToolTests
         var json = await tool.VerifyCertificationAsync("https://certs.example.com/12345", "Jane Doe");
         using var doc = JsonDocument.Parse(json);
 
-        Assert.True(doc.RootElement.GetProperty("verified").GetBoolean());
+        Assert.Equal("verified", doc.RootElement.GetProperty("status").GetString());
         Assert.Single(tool.Traces);
-        Assert.True(tool.Traces[0].Verified);
+        Assert.Equal(CertificationVerificationStatus.Verified, tool.Traces[0].Status);
     }
 
     [Fact]
-    public async Task VerifyCertificationAsync_ReturnsVerifiedFalse_WhenCandidateNameNotFound()
+    public async Task VerifyCertificationAsync_ReturnsNotVerified_WhenCandidateNameNotFound()
     {
         var handler = new StubHttpMessageHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.OK)
@@ -40,13 +41,13 @@ public class CertificationVerificationToolTests
         var json = await tool.VerifyCertificationAsync("https://certs.example.com/999", "Jane Doe");
         using var doc = JsonDocument.Parse(json);
 
-        Assert.False(doc.RootElement.GetProperty("verified").GetBoolean());
+        Assert.Equal("not_verified", doc.RootElement.GetProperty("status").GetString());
         Assert.Single(tool.Traces);
-        Assert.False(tool.Traces[0].Verified);
+        Assert.Equal(CertificationVerificationStatus.NotVerified, tool.Traces[0].Status);
     }
 
     [Fact]
-    public async Task VerifyCertificationAsync_ReturnsVerifiedFalse_OnHttpNotFound()
+    public async Task VerifyCertificationAsync_ReturnsUnknown_OnHttpNotFound()
     {
         var handler = new StubHttpMessageHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.NotFound));
@@ -56,12 +57,28 @@ public class CertificationVerificationToolTests
         var json = await tool.VerifyCertificationAsync("https://certs.example.com/missing", "Jane Doe");
         using var doc = JsonDocument.Parse(json);
 
-        Assert.False(doc.RootElement.GetProperty("verified").GetBoolean());
+        Assert.Equal("unknown", doc.RootElement.GetProperty("status").GetString());
+        Assert.Equal(CertificationVerificationStatus.Unknown, tool.Traces[0].Status);
         Assert.Contains("404", doc.RootElement.GetProperty("details").GetString());
     }
 
     [Fact]
-    public async Task VerifyCertificationAsync_ReturnsVerifiedFalse_OnInvalidUrl()
+    public async Task VerifyCertificationAsync_ReturnsUnknown_OnNetworkException()
+    {
+        var handler = new StubHttpMessageHandler(_ =>
+            throw new HttpRequestException("No internet connection"));
+
+        var tool = new CertificationVerificationTool(new HttpClient(handler));
+
+        var json = await tool.VerifyCertificationAsync("https://certs.example.com/offline", "Jane Doe");
+        using var doc = JsonDocument.Parse(json);
+
+        Assert.Equal("unknown", doc.RootElement.GetProperty("status").GetString());
+        Assert.Equal(CertificationVerificationStatus.Unknown, tool.Traces[0].Status);
+    }
+
+    [Fact]
+    public async Task VerifyCertificationAsync_ReturnsUnknown_OnInvalidUrl()
     {
         var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("Should not be called"));
         var tool = new CertificationVerificationTool(new HttpClient(handler));
@@ -69,7 +86,8 @@ public class CertificationVerificationToolTests
         var json = await tool.VerifyCertificationAsync("not-a-valid-url", "Jane Doe");
         using var doc = JsonDocument.Parse(json);
 
-        Assert.False(doc.RootElement.GetProperty("verified").GetBoolean());
+        Assert.Equal("unknown", doc.RootElement.GetProperty("status").GetString());
+        Assert.Equal(CertificationVerificationStatus.Unknown, tool.Traces[0].Status);
     }
 
     private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

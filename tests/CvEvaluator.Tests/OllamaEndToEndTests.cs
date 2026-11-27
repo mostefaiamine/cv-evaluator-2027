@@ -1,4 +1,5 @@
 using CvEvaluator.Configuration;
+using CvEvaluator.Models;
 using CvEvaluator.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -65,7 +66,7 @@ public class OllamaEndToEndTests
         Console.WriteLine($"=== TOOL CALLS ({response.ToolCalls.Count}) ===");
         foreach (var tc in response.ToolCalls)
         {
-            Console.WriteLine($"- {tc.ToolName}: {tc.CertificationUrl} ({tc.CandidateName}) => verified={tc.Verified} | {tc.Details}");
+            Console.WriteLine($"- {tc.ToolName}: {tc.CertificationUrl} ({tc.CandidateName}) => status={tc.Status} | {tc.Details}");
         }
 
         Assert.Contains("Jane Doe", response.Result.CandidateName, StringComparison.OrdinalIgnoreCase);
@@ -76,7 +77,7 @@ public class OllamaEndToEndTests
         Assert.NotEmpty(response.Result.Certifications);
         Assert.NotEmpty(response.Result.Summary);
         Assert.NotEmpty(response.ToolCalls);
-        Assert.Contains(response.ToolCalls, t => t.CertificationUrl.Contains("azure-architect") && t.Verified);
-        Assert.Contains(response.ToolCalls, t => t.CertificationUrl.Contains("cka") && !t.Verified);
+        Assert.Contains(response.ToolCalls, t => t.CertificationUrl.Contains("azure-architect") && t.Status == CertificationVerificationStatus.Verified);
+        Assert.Contains(response.ToolCalls, t => t.CertificationUrl.Contains("cka") && t.Status == CertificationVerificationStatus.NotVerified);
     }
 }

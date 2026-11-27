@@ -22,7 +22,7 @@ public sealed class ToolCallTrace
     public required string ToolName { get; init; }
     public required string CertificationUrl { get; init; }
     public required string CandidateName { get; init; }
-    public bool Verified { get; init; }
+    public CertificationVerificationStatus Status { get; init; }
     public required string Details { get; init; }
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;
 }
