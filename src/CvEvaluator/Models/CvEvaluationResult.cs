@@ -21,6 +21,10 @@ public sealed class CvEvaluationResult
     [Description("Array of candidate weaknesses, missing requirements, or gaps relative to the job announcement.")]
     public List<string> Weaknesses { get; set; } = [];
 
+    [JsonPropertyName("interviewQuestions")]
+    [Description("Three to five concise, role-specific interview questions targeting the candidate's gaps, weaknesses, and any unverified or unknown certifications.")]
+    public List<string> InterviewQuestions { get; set; } = [];
+
     [JsonPropertyName("diplomas")]
     [Description("List of academic diplomas or degrees found in the CV, if any.")]
     public List<string> Diplomas { get; set; } = [];

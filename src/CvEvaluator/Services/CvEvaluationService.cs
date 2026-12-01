@@ -57,6 +57,7 @@ public sealed partial class CvEvaluationService(
         - Match score (1 to 5 strictly following the rubric above)
         - Strengths relative to the job announcement
         - Weaknesses / gaps relative to the job announcement
+        - Interview questions (3 to 5 concise, role-specific questions focused on candidate gaps/weaknesses and any certifications marked "not_verified" or "unknown")
         - Diplomas
         - Certifications (with exact URL and exact three-state status from VerifyCertificationAsync: "verified", "not_verified", or "unknown")
         - Skills
@@ -72,6 +73,7 @@ public sealed partial class CvEvaluationService(
           "matchScore": 4,
           "strengths": ["Concrete strength 1", "Concrete strength 2"],
           "weaknesses": ["Concrete weakness or gap 1"],
+          "interviewQuestions": ["Targeted interview question 1", "Targeted interview question 2", "Targeted interview question 3"],
           "diplomas": ["Degree or diploma 1"],
           "certifications": [
             { "name": "Certification name", "url": "https://... or null", "verified": "verified" }
@@ -82,7 +84,8 @@ public sealed partial class CvEvaluationService(
 
         Rules:
         - `matchScore` must be an integer from 1 to 5.
-        - `candidateName`, `strengths`, `weaknesses`, `diplomas`, `certifications`, `skills`, and `summary` MUST all be populated from the report.
+        - `candidateName`, `strengths`, `weaknesses`, `interviewQuestions`, `diplomas`, `certifications`, `skills`, and `summary` MUST all be populated from the report.
+        - `interviewQuestions` MUST contain 3 to 5 concise, role-specific questions focused on the candidate's gaps, weaknesses, and any certifications marked `not_verified` or `unknown`.
         - For `certifications`, `verified` MUST be one of three exact strings:
           * `"verified"` ONLY if the Authoritative Certification Tool Verification Results returned `"Status": "verified"`
           * `"not_verified"` ONLY if the Authoritative Certification Tool Verification Results returned `"Status": "not_verified"`
@@ -255,6 +258,7 @@ public sealed partial class CvEvaluationService(
 
             result.Strengths ??= [];
             result.Weaknesses ??= [];
+            result.InterviewQuestions ??= [];
             result.Diplomas ??= [];
             result.Certifications ??= [];
             result.Skills ??= [];

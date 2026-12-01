@@ -16,6 +16,11 @@ public class CvEvaluationParserTests
               "matchScore": 4,
               "strengths": ["Strong .NET 10 and Blazor background"],
               "weaknesses": ["Limited Kubernetes production scale"],
+              "interviewQuestions": [
+                "Can you describe a production incident you handled in Kubernetes and how you resolved it?",
+                "Which observability stack have you used to monitor Kubernetes workloads at scale?",
+                "How would you validate ownership of your AWS SAA certification when verification is unavailable?"
+              ],
               "diplomas": ["MSc Computer Science"],
               "certifications": [
                 { "name": "Azure Developer Associate", "url": "https://learn.microsoft.com/cert/1", "verified": "verified" },
@@ -34,6 +39,7 @@ public class CvEvaluationParserTests
         Assert.Equal(4, result.MatchScore);
         Assert.Single(result.Strengths);
         Assert.Single(result.Weaknesses);
+        Assert.Equal(3, result.InterviewQuestions.Count);
         Assert.Single(result.Diplomas);
         Assert.Equal(3, result.Certifications.Count);
         Assert.Equal(CertificationVerificationStatus.Verified, result.Certifications[0].Verified);
